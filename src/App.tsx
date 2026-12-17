@@ -7,7 +7,7 @@ import {
   ArrowDownUp, Columns3, Database, FileCode, FileDown, Filter, FilterX, FolderOpen, KeyRound, ListOrdered, LogOut, Moon, RefreshCw, Search, Sun, Table2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
-import { Conexao, ErroApi, UsuarioSessao, aoExpirarSessao, definirToken, listarConexoes, sql, tabelas as lerTabelas, trocarSenha, validarSessao } from './lib/api';
+import { Conexao, ErroApi, UsuarioSessao, aoExpirarSessao, definirToken, listarConexoes, sql, tabelas as lerTabelas, trocarSenha, usarLocaisDe, validarSessao } from './lib/api';
 import { Tema, aplicarTema, lerSessao, limparSessao, salvarSessao, temaInicial } from './lib/sessao';
 import { avisar, pedirTexto } from './lib/avisos';
 import type { AbaApi, StatusAba } from './lib/abas';
@@ -139,6 +139,7 @@ const Principal: React.FC<{ usuario: UsuarioSessao; tema: Tema; onTema: () => vo
 
   // Reabre a última base usada (o MDBSYS abria a base do último uso)
   useEffect(() => {
+    usarLocaisDe(usuario.id);
     const ultima = Number(localStorage.getItem(BASE));
     listarConexoes()
       .then((l) => {
@@ -147,7 +148,7 @@ const Principal: React.FC<{ usuario: UsuarioSessao; tema: Tema; onTema: () => vo
         else setDialogo(<AbrirBase atual={null} onAbrir={abrirBase} onFechar={() => setDialogo(null)} />);
       })
       .catch(avisar.erro);
-  }, [abrirBase]);
+  }, [abrirBase, usuario.id]);
 
   const visiveis = useMemo(() => lista.filter((t) => t.toLowerCase().includes(filtroLista.toLowerCase())), [lista, filtroLista]);
   const selecao = () => lista.filter((t) => marcadas.has(t));

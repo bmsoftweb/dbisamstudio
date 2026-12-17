@@ -3,7 +3,7 @@
  * Locate (UFrmLocate), Ir Para (UFrmGoto), Copiar (UFrmCopiar), Funções em lote (UFrmFunc) e Imp/Exp (UFrmImpExp).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Database, Pencil, Plus, Trash2, Wrench, XCircle } from 'lucide-react';
+import { CheckCircle2, Database, Laptop, Pencil, Plus, Trash2, Wrench, XCircle } from 'lucide-react';
 import { Abas, Botao, CAMPO, Carregando, Dialogo, LinhaCampo } from './ui';
 import { Toggle } from './Toggle';
 import { Conexao, Valor, estrutura, excluirConexao, listarConexoes, salvarConexao, sql, testarConexao } from '../lib/api';
@@ -92,8 +92,13 @@ export const AbrirBase: React.FC<{ atual: number | null; onAbrir: (c: Conexao) =
               onDoubleClick={() => onAbrir(c)}
               className={`flex items-center gap-2 px-3 py-1.5 text-xs cursor-default ${c.id === sel ? 'bg-selecao' : 'hover:bg-selecao2'}`}
             >
-              <Database className="w-4 h-4 text-realce shrink-0" />
+              {c.local ? (
+                <Laptop className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Database className="w-4 h-4 text-realce shrink-0" />
+              )}
               <span className="font-semibold">{c.nome}</span>
+              {c.local && <span className="text-[10px] font-semibold uppercase text-emerald-600">local</span>}
               <span className="ml-auto text-texto2 truncate">{c.url}</span>
             </div>
           ))}
@@ -119,8 +124,10 @@ const BaseForm: React.FC<{ conexao: Partial<Conexao>; onSalvo: (c: Conexao) => v
   const [nome, setNome] = useState(conexao.nome ?? '');
   const [url, setUrl] = useState(conexao.url ?? 'http://localhost:9000');
   const [token, setToken] = useState('');
+  // O tipo (local ou pelo servidor) se escolhe ao criar; depois não muda
+  const [local, setLocal] = useState(conexao.local ?? false);
   const [ocupado, setOcupado] = useState(false);
-  const dados = () => ({ id: conexao.id, nome, url, token: token || undefined });
+  const dados = () => ({ id: conexao.id, nome, url, token: token || undefined, local });
   const testar = async () => {
     setOcupado(true);
     try {
@@ -162,6 +169,14 @@ const BaseForm: React.FC<{ conexao: Partial<Conexao>; onSalvo: (c: Conexao) => v
       </LinhaCampo>
       <LinhaCampo rotulo="URL da BMapi:">
         <input value={url} required onChange={(e) => setUrl(e.target.value)} placeholder="http://servidor:9000" className={`${CAMPO} flex-1`} />
+      </LinhaCampo>
+      <LinhaCampo rotulo="Base local:">
+        <Toggle checked={local} onChange={setLocal} disabled={Boolean(conexao.id)} />
+        <span className="text-xs text-texto2">
+          {local
+            ? 'O navegador acessa a BMapi direto (deste computador ou da rede local). Fica salva só neste navegador.'
+            : 'O servidor do app acessa a BMapi: ela precisa estar acessível pela internet.'}
+        </span>
       </LinhaCampo>
       <LinhaCampo rotulo="Token (API Key):" dica="O apiKey da base no config.ini da BMapi">
         <input

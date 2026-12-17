@@ -77,6 +77,8 @@ export interface Conexao {
   id: number;
   nome: string;
   url: string;
+  /** Base local: o navegador chama a BMapi direto (id negativo, guardada só neste navegador) */
+  local?: boolean;
 }
 
 export interface DadosConexao {
@@ -85,6 +87,7 @@ export interface DadosConexao {
   url: string;
   /** '' ou undefined = mantém o salvo */
   token?: string;
+  local?: boolean;
 }
 
 export class ErroApi extends Error {
@@ -146,16 +149,100 @@ export const login = (email: string, senha: string) =>
 export const validarSessao = () => chamar<{ usuario: UsuarioSessao }>('GET', '/api/sessao');
 export const trocarSenha = (atual: string, nova: string) => chamar<{ ok: true }>('POST', '/api/minha-senha', { atual, nova });
 
-export const listarConexoes = () => chamar<Conexao[]>('GET', '/api/conexoes');
-export const salvarConexao = (c: DadosConexao) =>
-  c.id ? chamar<Conexao>('PUT', `/api/conexoes/${c.id}`, c) : chamar<Conexao>('POST', '/api/conexoes', c);
-export const excluirConexao = (id: number) => chamar<{ ok: true }>('DELETE', `/api/conexoes/${id}`);
-export const testarConexao = (c: DadosConexao) => chamar<{ tabelas: number }>('POST', '/api/conexoes/testar', c);
+// ==========================================================
+// Bases locais: guardadas neste navegador (com o token) e acessadas por ele direto, sem passar pelo servidor do app.
+// Servem para a BMapi que roda no próprio computador (localhost) ou na rede local, que o servidor na internet não alcança.
+// ==========================================================
+interface BaseLocal extends Conexao {
+  token: string;
+}
+let chaveLocais = 'dbisamstudio_locais';
+/** As bases locais são de cada usuário do app */
+export const usarLocaisDe = (usuarioId: number) => (chaveLocais = `dbisamstudio_locais_${usuarioId}`);
+function locais(): BaseLocal[] {
+  try {
+    return JSON.parse(localStorage.getItem(chaveLocais) || '[]') as BaseLocal[];
+  } catch {
+    return [];
+  }
+}
+const gravarLocais = (l: BaseLocal[]) => localStorage.setItem(chaveLocais, JSON.stringify(l));
+const semToken = ({ id, nome, url }: BaseLocal): Conexao => ({ id, nome, url, local: true });
+
+function urlValida(url: string): string {
+  const u = url.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(u)) throw new ErroApi('URL da BMapi inválida (ex.: http://localhost:9000).');
+  return u;
+}
+
+export async function listarConexoes(): Promise<Conexao[]> {
+  const doServidor = await chamar<Conexao[]>('GET', '/api/conexoes');
+  return [...doServidor, ...locais().map(semToken)].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
+}
+
+export async function salvarConexao(c: DadosConexao): Promise<Conexao> {
+  if (!c.local) return c.id ? chamar<Conexao>('PUT', `/api/conexoes/${c.id}`, c) : chamar<Conexao>('POST', '/api/conexoes', c);
+  const l = locais();
+  const nome = c.nome.trim();
+  if (!nome) throw new ErroApi('Informe o nome.');
+  if (l.some((x) => x.id !== c.id && x.nome.toLowerCase() === nome.toLowerCase())) throw new ErroApi('Já existe uma base local com esse nome.');
+  const antiga = l.find((x) => x.id === c.id);
+  const token = c.token || antiga?.token;
+  if (!token) throw new ErroApi('Informe o token.');
+  const nova: BaseLocal = { id: antiga?.id ?? Math.min(0, ...l.map((x) => x.id)) - 1, nome, url: urlValida(c.url), token, local: true };
+  gravarLocais(antiga ? l.map((x) => (x.id === nova.id ? nova : x)) : [...l, nova]);
+  return semToken(nova);
+}
+
+export async function excluirConexao(id: number) {
+  if (id < 0) gravarLocais(locais().filter((x) => x.id !== id));
+  else await chamar<{ ok: true }>('DELETE', `/api/conexoes/${id}`);
+}
+
+export async function testarConexao(c: DadosConexao): Promise<{ tabelas: number }> {
+  if (!c.local) return chamar<{ tabelas: number }>('POST', '/api/conexoes/testar', c);
+  const token = c.token || locais().find((x) => x.id === c.id)?.token;
+  if (!token) throw new ErroApi('Informe o token.');
+  const d = (await (await requisitarLocal({ url: urlValida(c.url), token }, 'GET', 'tables')).json()) as { tables: string[] };
+  return { tabelas: d.tables.length };
+}
+
+/** Chama a BMapi direto do navegador, com o mesmo tratamento de erro do repasse do servidor (server/bmapi.ts) */
+async function requisitarLocal(b: { url: string; token: string }, metodo: string, rota: string, corpo?: unknown): Promise<globalThis.Response> {
+  let r: globalThis.Response;
+  try {
+    r = await fetch(`${b.url}/${rota}`, {
+      method: metodo,
+      headers: { 'X-API-Key': b.token, ...(corpo === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+    });
+  } catch {
+    throw new ErroApi(
+      `Sem resposta da BMapi em ${b.url}. Confira se ela está rodando neste computador e se o navegador tem permissão de acessar a rede local (ícone na barra de endereço).`,
+    );
+  }
+  const status = (s: number) => (s === 404 ? 404 : 400);
+  if ((r.headers.get('content-type') || '').includes('application/json')) {
+    const d = (await r.clone().json().catch(() => ({}))) as { success?: boolean; error?: string };
+    if (r.status >= 400 || d.success === false)
+      throw new ErroApi(r.status === 401 ? 'Token da BMapi recusado (não cadastrado ou inválido).' : d.error || `Erro ${r.status} na BMapi.`, status(r.status));
+    return r;
+  }
+  if (r.status >= 400) throw new ErroApi((await r.text()) || `Erro ${r.status} na BMapi.`, status(r.status));
+  return r;
+}
 
 // ==========================================================
 // BMapi
 // ==========================================================
-const rotaBase = (base: number, rota: string) => `/api/bmapi/${base}/${rota}`;
+/** Rota da BMapi da base: pelo repasse do servidor, ou direto do navegador na base local */
+function requisitarBase(base: number, metodo: string, rota: string, corpo?: unknown): Promise<globalThis.Response> {
+  if (base > 0) return requisitar(metodo, `/api/bmapi/${base}/${rota}`, corpo);
+  const b = locais().find((x) => x.id === base);
+  if (!b) return Promise.reject(new ErroApi('Base local não encontrada neste navegador.', 404));
+  return requisitarLocal(b, metodo, rota, corpo);
+}
+const chamarBase = async <T>(base: number, metodo: string, rota: string, corpo?: unknown) => (await (await requisitarBase(base, metodo, rota, corpo)).json()) as T;
 
 /** Valor do JSON da BMapi como célula da Grade: data/hora com espaço no lugar do T, blob como (Memo), (Graphic)... */
 function valorCelula(v: unknown, tipo: string): Valor {
@@ -177,7 +264,7 @@ interface RespostaBmapi {
 /** Executa um comando (ou script separado por ";"). Parâmetros :NOME no SQL, valores em params. Exceção com a mensagem do DBISAM. */
 export async function sql(base: number, texto: string, params?: Record<string, unknown>): Promise<ResultadoSql> {
   const ini = performance.now();
-  const d = await chamar<RespostaBmapi>('POST', rotaBase(base, 'sql'), { sql: texto, params });
+  const d = await chamarBase<RespostaBmapi>(base, 'POST', 'sql', { sql: texto, params });
   const ms = performance.now() - ini;
   if (!d.columns) return { afetadas: d.rowsAffected ?? 0, ms };
   const colunas = d.columns;
@@ -195,16 +282,16 @@ export async function consulta(base: number, texto: string, params?: Record<stri
 }
 
 export async function tabelas(base: number): Promise<string[]> {
-  const d = await chamar<{ tables: string[] }>('GET', rotaBase(base, 'tables'));
+  const d = await chamarBase<{ tables: string[] }>(base, 'GET', 'tables');
   return d.tables.sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
 }
 
-export const estrutura = (base: number, tabela: string) => chamar<Estrutura>('GET', rotaBase(base, `structure/${encodeURIComponent(tabela)}`));
+export const estrutura = (base: number, tabela: string) => chamarBase<Estrutura>(base, 'GET', `structure/${encodeURIComponent(tabela)}`);
 
 /** Bytes do campo blob/memo/graphic da 1ª linha do SELECT (imagem já sem o cabeçalho do Delphi); null se vazio. */
 export async function lerBlob(base: number, texto: string, params?: Record<string, unknown>): Promise<Blob | null> {
   try {
-    return await (await requisitar('POST', rotaBase(base, 'blob'), { sql: texto, params })).blob();
+    return await (await requisitarBase(base, 'POST', 'blob', { sql: texto, params })).blob();
   } catch (e) {
     if (e instanceof ErroApi && e.status === 404) return null;
     throw e;
@@ -213,4 +300,4 @@ export async function lerBlob(base: number, texto: string, params?: Record<strin
 
 /** Grava uma imagem (JPEG/PNG/GIF/BMP) no parâmetro :ARQUIVO de um INSERT/UPDATE. graphic = cabeçalho do TGraphicField. */
 export const gravarBlob = (base: number, texto: string, params: Record<string, unknown>, base64: string, graphic: boolean) =>
-  chamar<{ rowsAffected: number }>('POST', rotaBase(base, 'blob/upload'), { sql: texto, params, blobParam: 'ARQUIVO', data: base64, delphiHeader: graphic });
+  chamarBase<{ rowsAffected: number }>(base, 'POST', 'blob/upload', { sql: texto, params, blobParam: 'ARQUIVO', data: base64, delphiHeader: graphic });

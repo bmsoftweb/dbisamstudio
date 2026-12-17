@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.2 — 2026-12-17
+
+- Base local: em Abrir Base, a opção "Base local" faz o navegador acessar a BMapi direto (deste computador), sem passar pelo servidor do app; serve para usar pela internet uma BMapi que roda no seu PC, sem IP fixo nem redirecionar portas. Fica salva só neste navegador.
+- Lista de bases: as locais aparecem com ícone verde e a etiqueta LOCAL.
+
 ## 0.0.1 — 2026-12-17
 
 - Primeira versão: o MDBSYS na web, acessando as bases DBISAM pela BMapi.
