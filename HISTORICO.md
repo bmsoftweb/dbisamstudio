@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.3 — 2026-12-17
+
+- Nova base: já vem com "Base local" ligado quando a URL é deste computador (localhost), e o botão acompanha a URL até ser mexido.
+- Base pelo servidor com endereço do seu computador ou da rede local (localhost, 192.168...): a mensagem de erro explica que é preciso cadastrar de novo com "Base local" ligado.
+
 ## 0.0.2 — 2026-12-17
 
 - Base local: em Abrir Base, a opção "Base local" faz o navegador acessar a BMapi direto (deste computador), sem passar pelo servidor do app; serve para usar pela internet uma BMapi que roda no seu PC, sem IP fixo nem redirecionar portas. Fica salva só neste navegador.

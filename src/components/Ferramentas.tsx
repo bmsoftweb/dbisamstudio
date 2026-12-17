@@ -124,8 +124,10 @@ const BaseForm: React.FC<{ conexao: Partial<Conexao>; onSalvo: (c: Conexao) => v
   const [nome, setNome] = useState(conexao.nome ?? '');
   const [url, setUrl] = useState(conexao.url ?? 'http://localhost:9000');
   const [token, setToken] = useState('');
-  // O tipo (local ou pelo servidor) se escolhe ao criar; depois não muda
-  const [local, setLocal] = useState(conexao.local ?? false);
+  // O tipo (local ou pelo servidor) se escolhe ao criar; depois não muda. Na base nova ele segue a URL
+  // (localhost = local, que o servidor do app na internet não alcança) até o usuário mexer no botão.
+  const [local, setLocal] = useState(conexao.local ?? !conexao.id);
+  const escolheuTipo = useRef(Boolean(conexao.id));
   const [ocupado, setOcupado] = useState(false);
   const dados = () => ({ id: conexao.id, nome, url, token: token || undefined, local });
   const testar = async () => {
@@ -168,10 +170,24 @@ const BaseForm: React.FC<{ conexao: Partial<Conexao>; onSalvo: (c: Conexao) => v
         <input value={nome} required onChange={(e) => setNome(e.target.value)} placeholder="ex.: Peças" className={`${CAMPO} flex-1`} />
       </LinhaCampo>
       <LinhaCampo rotulo="URL da BMapi:">
-        <input value={url} required onChange={(e) => setUrl(e.target.value)} placeholder="http://servidor:9000" className={`${CAMPO} flex-1`} />
+        <input
+          value={url}
+          required
+          onChange={(e) => {
+            setUrl(e.target.value);
+            if (!escolheuTipo.current) setLocal(/^https?:\/\/(localhost|127\.|\[::1\])/i.test(e.target.value.trim()));
+          }}
+          placeholder="http://servidor:9000" className={`${CAMPO} flex-1`} />
       </LinhaCampo>
       <LinhaCampo rotulo="Base local:">
-        <Toggle checked={local} onChange={setLocal} disabled={Boolean(conexao.id)} />
+        <Toggle
+          checked={local}
+          onChange={(v) => {
+            escolheuTipo.current = true;
+            setLocal(v);
+          }}
+          disabled={Boolean(conexao.id)}
+        />
         <span className="text-xs text-texto2">
           {local
             ? 'O navegador acessa a BMapi direto (deste computador ou da rede local). Fica salva só neste navegador.'

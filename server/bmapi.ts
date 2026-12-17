@@ -52,7 +52,13 @@ export async function chamarBmapi(b: DadosBmapi, metodo: string, rota: string, c
     });
   } catch (e) {
     const err = e as Error;
-    throw new Recusado(err.name === 'TimeoutError' ? 'A BMapi não respondeu a tempo.' : `Sem resposta da BMapi em ${b.url}.`, 502);
+    if (err.name === 'TimeoutError') throw new Recusado('A BMapi não respondeu a tempo.', 502);
+    // localhost/rede local é o computador de quem usa, não o do servidor: só a base local (o navegador chama direto) alcança
+    const daRedeLocal = /^https?:\/\/(localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(b.url);
+    throw new Recusado(
+      `Sem resposta da BMapi em ${b.url}.${daRedeLocal ? ' Para a BMapi do seu computador, exclua esta base e cadastre de novo com "Base local" ligado.' : ''}`,
+      502,
+    );
   }
   return { status: r.status, tipo: r.headers.get('content-type') || '', corpo: Buffer.from(await r.arrayBuffer()) };
 }
