@@ -1,0 +1,16 @@
+# Histórico de versões
+
+Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
+
+## 0.0.1 — 2026-12-17
+
+- Primeira versão: o MDBSYS na web, acessando as bases DBISAM pela BMapi.
+- Abrir Base (F1): bases cadastradas com a URL da BMapi e o token; a última base usada abre sozinha.
+- Lista de tabelas com filtro e seleção de várias (Ctrl, Shift, Ctrl+A); dois cliques ou Enter abre a tabela.
+- Tabela em aba: editar, incluir, clonar e excluir registros; memo e imagem em janela própria; registros carregados conforme rola.
+- Primeiro e Último registro vão direto ao começo e ao fim da tabela, sem carregar o meio.
+- Novo SQL (Ctrl+Q): executar com F9 ou Ctrl+Enter, abrir e salvar arquivo, salvar o resultado como tabela nova.
+- Extras: Nova Tabela e Alterar Tabela (campos, índices e opções, com Ver SQL), Renomear, Copiar, Reparar, Verificar, Otimizar, Esvaziar e Deletar, em uma ou várias tabelas.
+- Index, Filtro (F3), Locate (F4), Coluna (F6) e Ir Para.
+- Imp/Exp: Importar e Exportar TXT com formatação de data, hora, boleano e números, lista de erros da importação, e Exportar Excel.
+- Barra de status com base, registro, índice, filtro, coluna, AutoInc e tamanho da tabela.
