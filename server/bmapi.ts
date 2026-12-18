@@ -41,12 +41,12 @@ export async function dadosDaConexao(usuarioId: number, id: number): Promise<Dad
 }
 
 /** Chama a BMapi; devolve status, tipo e corpo como vieram (o tratamento do erro é de quem chama). */
-export async function chamarBmapi(b: DadosBmapi, metodo: string, rota: string, corpo?: unknown, cabecalhos: Record<string, string> = {}) {
+export async function chamarBmapi(b: DadosBmapi, metodo: string, rota: string, corpo?: unknown) {
   let r: globalThis.Response;
   try {
     r = await fetch(`${b.url}/${rota}`, {
       method: metodo,
-      headers: { 'X-API-Key': b.token, ...cabecalhos, ...(corpo === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { 'X-API-Key': b.token, ...(corpo === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       signal: AbortSignal.timeout(TEMPO_MS),
     });

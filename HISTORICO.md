@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.5 — 2026-12-18
+
+- Importar do BMapi: abre direto com as bases cadastradas no BMapi (nome e endereço), sem pedir chave de administrador, e com campo para filtrar.
+- Dois cliques (ou Enter) na base cria a conexão com o nome, o endereço e o token dela; base do próprio computador (localhost) entra como Base local.
+
 ## 0.0.4 — 2026-12-18
 
 - Importar do BMapi: botão no Abrir Base que lista as bases cadastradas na BMapi (com a chave de administrador dela) e mostra se cada uma é só leitura ou leitura e gravação.

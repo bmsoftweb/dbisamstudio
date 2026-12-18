@@ -36,6 +36,20 @@ function ler(body: unknown): Entrada {
 }
 
 const COLUNAS = 'id, nome, url';
+
+/** Linha de bmapi.servidores como base a importar: url + port viram a URL da BMapi */
+function doServidor(l: RowDataPacket) {
+  const host = String(l.url ?? '').trim().replace(/\/+$/, '');
+  const porta = String(l.port ?? '').trim();
+  const url = (/^https?:\/\//i.test(host) ? host : `http://${host}`) + (porta && !/:\d+$/.test(host) ? `:${porta}` : '');
+  return {
+    id: Number(l.id),
+    nome: String(l.identificacao || host).trim().slice(0, 100),
+    url,
+    // localhost só é alcançado pelo navegador deste computador
+    local: /^https?:\/\/(localhost|127\.|\[::1\])/i.test(url),
+  };
+}
 const publica = (l: RowDataPacket) => ({ id: Number(l.id), nome: String(l.nome), url: String(l.url) });
 
 export function createConexoesRouter(): Router {
@@ -104,52 +118,35 @@ export function createConexoesRouter(): Router {
   });
 
   /**
-   * "Importar do BMapi": as bases do config.ini da BMapi (GET /bases, com a chave de administrador dela).
-   * Ao navegador vão só os nomes; o token de cada base fica aqui e vai direto para conexoes.token.
+   * "Importar do BMapi": as BMapis cadastradas no banco central (bmapi.servidores, o mesmo de onde a BMapi tira o
+   * maxRows/allowWrite de cada token). Ao navegador vão nome e URL; o token só na importação de base local.
    */
-  const basesDaBmapi = async (body: unknown) => {
-    const b = (body || {}) as Record<string, unknown>;
-    let url: string;
-    try {
-      url = validarUrl(String(b.url ?? ''));
-    } catch (e) {
-      throw new Invalido((e as Error).message);
-    }
-    const chave = String(b.chave ?? '').trim();
-    if (!chave) throw new Invalido('Informe a chave de administrador da BMapi.');
-    const resp = await chamarBmapi({ url, token: '' }, 'GET', 'bases', undefined, { 'X-Admin-Key': chave });
-    let d: { success?: boolean; error?: string; bases?: { name: string; apiKey: string; allowWrite: boolean; maxRows: number }[] } = {};
-    try {
-      d = JSON.parse(resp.corpo.toString('utf8') || '{}');
-    } catch {
-      // resposta sem JSON
-    }
-    // BMapi sem o GET /bases: a autenticação por X-API-Key recusa antes de chegar na rota
-    if (resp.status === 401) throw new Invalido('Esta BMapi ainda não lista as bases: atualize-a para a versão com o "Importar do BMapi".');
-    if (!d.success || !d.bases) throw new Invalido(d.error || `Erro ${resp.status} na BMapi.`);
-    return { url, bases: d.bases };
+  const servidor = async (id: number) => {
+    const [l] = await pool.query<RowDataPacket[]>('SELECT id, url, port, token, identificacao FROM bmapi.servidores WHERE id = ?', [id]);
+    if (!l.length) throw new Invalido('Base não encontrada em bmapi.servidores.');
+    return { ...doServidor(l[0]), token: String(l[0].token ?? '') };
   };
 
-  r.post('/api/conexoes/bmapi-bases', async (req: Request, res: Response) => {
+  r.get('/api/conexoes/bmapi-servidores', async (_req: Request, res: Response) => {
     try {
-      const { bases } = await basesDaBmapi(req.body);
-      res.json(bases.map((b) => ({ nome: b.name, gravacao: Boolean(b.allowWrite), maxRows: Number(b.maxRows) })));
+      const [l] = await pool.query<RowDataPacket[]>('SELECT id, url, port, identificacao FROM bmapi.servidores ORDER BY identificacao');
+      res.json(l.map(doServidor));
     } catch (e) {
       falha(res, e);
     }
   });
 
+  /** Cria a conexão (base pelo servidor) ou devolve os dados com o token (base local, que fica no navegador) */
   r.post('/api/conexoes/importar', async (req: Request, res: Response) => {
     try {
-      const { url, bases } = await basesDaBmapi(req.body);
-      const nome = String(req.body?.nome ?? '');
-      const b = bases.find((x) => x.name === nome);
-      if (!b) throw new Invalido(`A base ${nome} não está mais na BMapi.`);
+      const s = await servidor(Number(req.body?.id));
+      if (!s.token) throw new Invalido('Esta base não tem token em bmapi.servidores.');
+      if (req.body?.local) return res.json({ nome: s.nome, url: s.url, token: s.token });
       const [ok] = await pool.query<ResultSetHeader>('INSERT INTO conexoes (usuario_id, nome, url, token) VALUES (?, ?, ?, ?)', [
         res.locals.usuarioId,
-        b.name,
-        url,
-        cifrar(b.apiKey),
+        s.nome,
+        s.url,
+        cifrar(s.token),
       ]);
       res.status(201).json(await uma(res.locals.usuarioId, ok.insertId));
     } catch (e) {

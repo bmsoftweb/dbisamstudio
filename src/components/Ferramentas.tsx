@@ -7,7 +7,7 @@ import { CheckCircle2, Database, Download, Laptop, Pencil, Plus, Trash2, Wrench,
 import { Abas, Botao, CAMPO, Carregando, Dialogo, LinhaCampo } from './ui';
 import { Toggle } from './Toggle';
 import {
-  BaseBmapi, Conexao, Valor, basesDaBmapi, estrutura, excluirConexao, importarDaBmapi, listarConexoes, salvarConexao, sql, testarConexao,
+  Conexao, ServidorBmapi, Valor, estrutura, excluirConexao, importarDaBmapi, listarConexoes, salvarConexao, servidoresBmapi, sql, testarConexao,
 } from '../lib/api';
 import { carregarAte, type AbaApi } from '../lib/abas';
 import { avisar, confirmar } from '../lib/avisos';
@@ -136,55 +136,35 @@ export const AbrirBase: React.FC<{ atual: number | null; onAbrir: (c: Conexao) =
   );
 };
 
-/** URL e tipo (local ou pelo servidor) da última importação; a chave de administrador não fica guardada */
-const IMPORTAR = 'dbisamstudio_importar';
-const DESTE_COMPUTADOR = /^https?:\/\/(localhost|127\.|\[::1\])/i;
-
-/** Importar do BMapi: lista as bases do config.ini da BMapi; dois cliques cria a conexão com o nome e o token dela */
+/** Importar do BMapi: as bases de bmapi.servidores; dois cliques cria a conexão com o nome, a URL e o token dela */
 const ImportarBmapi: React.FC<{ cadastradas: string[]; onImportado: (c: Conexao) => void; onFechar: () => void }> = ({ cadastradas, onImportado, onFechar }) => {
-  const salvo = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(IMPORTAR) || '{}') as { url?: string; local?: boolean };
-    } catch {
-      return {};
-    }
-  })();
-  const [url, setUrl] = useState(salvo.url ?? 'http://localhost:9000');
-  const [local, setLocal] = useState(salvo.local ?? DESTE_COMPUTADOR.test(salvo.url ?? 'http://localhost:9000'));
-  const escolheuTipo = useRef(salvo.local !== undefined);
-  const [chave, setChave] = useState('');
-  const [bases, setBases] = useState<BaseBmapi[] | null>(null);
+  const [lista, setLista] = useState<ServidorBmapi[] | null>(null);
+  const [filtro, setFiltro] = useState('');
   const [criadas, setCriadas] = useState<string[]>([]);
   const [sel, setSel] = useState(0);
   const [ocupado, setOcupado] = useState(false);
-  const lida = useRef({ url: '', chave: '', local: false });
   const ja = (nome: string) => cadastradas.includes(nome.toLowerCase()) || criadas.includes(nome.toLowerCase());
 
-  const listar = async () => {
-    setOcupado(true);
-    try {
-      const l = await basesDaBmapi(url, chave, local);
-      lida.current = { url, chave, local };
-      localStorage.setItem(IMPORTAR, JSON.stringify({ url, local }));
-      setBases(l);
-      setSel(0);
-      if (!l.length) avisar.alerta('A BMapi não tem bases atendidas.');
-    } catch (e) {
-      avisar.erro(e);
-    } finally {
-      setOcupado(false);
-    }
-  };
+  useEffect(() => {
+    servidoresBmapi()
+      .then(setLista)
+      .catch((e) => {
+        avisar.erro(e);
+        setLista([]);
+      });
+  }, []);
 
-  const importar = async (b: BaseBmapi) => {
-    if (ja(b.nome)) return avisar.alerta(`Já existe uma base com o nome ${b.nome}.`);
+  const visiveis = (lista ?? []).filter((s) => `${s.nome} ${s.url}`.toLowerCase().includes(filtro.toLowerCase()));
+  const escolhido = visiveis[Math.min(sel, visiveis.length - 1)];
+
+  const importar = async (s?: ServidorBmapi) => {
+    if (!s) return avisar.alerta('Escolha a base');
+    if (ja(s.nome)) return avisar.alerta(`Já existe uma base com o nome ${s.nome}.`);
     setOcupado(true);
     try {
-      // Com a URL, a chave e o tipo da lista mostrada (mesmo que os campos tenham sido mexidos depois)
-      const { url: u, chave: k, local: l } = lida.current;
-      const c = await importarDaBmapi(u, k, b.nome, l);
-      setCriadas((x) => [...x, b.nome.toLowerCase()]);
-      avisar.sucesso(`Base ${b.nome} importada.`);
+      const c = await importarDaBmapi(s, s.local);
+      setCriadas((x) => [...x, s.nome.toLowerCase()]);
+      avisar.sucesso(`Base ${s.nome} importada${s.local ? ' como base local' : ''}.`);
       onImportado(c);
     } catch (e) {
       avisar.erro(e);
@@ -196,67 +176,58 @@ const ImportarBmapi: React.FC<{ cadastradas: string[]; onImportado: (c: Conexao)
   return (
     <Dialogo
       titulo="Importar do BMapi"
-      subtitulo="Lista as bases do config.ini da BMapi (precisa da chave de administrador, adminKey). Dois cliques na base cria a conexão."
-      largura={600}
-      altura={520}
+      subtitulo="Bases cadastradas em bmapi.servidores. Dois cliques (ou Enter) cria a conexão com o nome, a URL e o token da base."
+      largura={640}
+      altura={540}
       onFechar={onFechar}
-      onEnviar={listar}
+      onEnviar={() => void importar(escolhido)}
       rodape={
         <>
+          <span className="mr-auto text-xs text-texto2">{lista ? `${milhar(visiveis.length)} de ${milhar(lista.length)}` : ''}</span>
           <Botao onClick={onFechar}>Fechar</Botao>
-          <Botao tom="primario" type="submit" ocupado={ocupado}>
-            Listar bases
+          <Botao tom="primario" type="submit" ocupado={ocupado} disabled={!escolhido}>
+            Importar
           </Botao>
         </>
       }
     >
-      <LinhaCampo rotulo="URL da BMapi:">
+      <div className="p-2 border-b border-borda">
         <input
-          value={url}
-          required
+          value={filtro}
           onChange={(e) => {
-            setUrl(e.target.value);
-            if (!escolheuTipo.current) setLocal(DESTE_COMPUTADOR.test(e.target.value.trim()));
+            setFiltro(e.target.value);
+            setSel(0);
           }}
-          placeholder="http://localhost:9000"
-          className={`${CAMPO} flex-1`}
-        />
-      </LinhaCampo>
-      <LinhaCampo rotulo="Chave de administrador:" dica="adminKey da seção [config] do config.ini da BMapi">
-        <input type="password" value={chave} required onChange={(e) => setChave(e.target.value)} autoComplete="off" className={`${CAMPO} flex-1`} />
-      </LinhaCampo>
-      <LinhaCampo rotulo="Base local:">
-        <Toggle
-          checked={local}
-          onChange={(v) => {
-            escolheuTipo.current = true;
-            setLocal(v);
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setSel((x) => Math.max(0, Math.min(visiveis.length - 1, x + (e.key === 'ArrowDown' ? 1 : -1))));
+            }
           }}
+          placeholder="Filtrar bases..."
+          className={`${CAMPO} w-full`}
         />
-        <span className="text-xs text-texto2">
-          {local ? 'O navegador acessa a BMapi direto; as conexões ficam salvas só neste navegador.' : 'O servidor do app acessa a BMapi (pela internet).'}
-        </span>
-      </LinhaCampo>
-      <div className="flex-1 min-h-0 overflow-auto border-t border-borda py-1">
-        {bases === null ? (
-          <div className="p-4 text-xs text-texto2">Informe a chave de administrador e clique em Listar bases.</div>
+      </div>
+      <div className="flex-1 min-h-0 overflow-auto py-1">
+        {!lista ? (
+          <Carregando />
         ) : (
-          bases.map((b, k) => (
+          visiveis.map((s, k) => (
             <div
-              key={b.nome}
+              key={s.id}
               onClick={() => setSel(k)}
-              onDoubleClick={() => void importar(b)}
-              className={`flex items-center gap-2 px-3 py-1.5 text-xs cursor-default ${k === sel ? 'bg-selecao' : 'hover:bg-selecao2'} ${ja(b.nome) ? 'text-texto2' : ''}`}
+              onDoubleClick={() => void importar(s)}
+              className={`flex items-center gap-2 px-3 py-1.5 text-xs cursor-default ${k === sel ? 'bg-selecao' : 'hover:bg-selecao2'} ${ja(s.nome) ? 'text-texto2' : ''}`}
             >
-              {lida.current.local ? <Laptop className="w-4 h-4 text-emerald-600 shrink-0" /> : <Database className="w-4 h-4 text-realce shrink-0" />}
-              <span className="font-semibold">{b.nome}</span>
-              {ja(b.nome) && <span className="text-[10px] font-semibold uppercase">já cadastrada</span>}
-              <span className="ml-auto text-texto2">
-                {b.gravacao ? 'leitura e gravação' : 'só leitura'} · até {milhar(b.maxRows)} linhas
-              </span>
+              {s.local ? <Laptop className="w-4 h-4 text-emerald-600 shrink-0" /> : <Database className="w-4 h-4 text-realce shrink-0" />}
+              <span className="font-semibold truncate">{s.nome}</span>
+              {s.local && <span className="text-[10px] font-semibold uppercase text-emerald-600">local</span>}
+              {ja(s.nome) && <span className="text-[10px] font-semibold uppercase">já cadastrada</span>}
+              <span className="ml-auto text-texto2 shrink-0">{s.url}</span>
             </div>
           ))
         )}
+        {lista && !visiveis.length && <div className="p-4 text-xs text-texto2">Nenhuma base.</div>}
       </div>
     </Dialogo>
   );
