@@ -103,6 +103,60 @@ export function createConexoesRouter(): Router {
     }
   });
 
+  /**
+   * "Importar do BMapi": as bases do config.ini da BMapi (GET /bases, com a chave de administrador dela).
+   * Ao navegador vão só os nomes; o token de cada base fica aqui e vai direto para conexoes.token.
+   */
+  const basesDaBmapi = async (body: unknown) => {
+    const b = (body || {}) as Record<string, unknown>;
+    let url: string;
+    try {
+      url = validarUrl(String(b.url ?? ''));
+    } catch (e) {
+      throw new Invalido((e as Error).message);
+    }
+    const chave = String(b.chave ?? '').trim();
+    if (!chave) throw new Invalido('Informe a chave de administrador da BMapi.');
+    const resp = await chamarBmapi({ url, token: '' }, 'GET', 'bases', undefined, { 'X-Admin-Key': chave });
+    let d: { success?: boolean; error?: string; bases?: { name: string; apiKey: string; allowWrite: boolean; maxRows: number }[] } = {};
+    try {
+      d = JSON.parse(resp.corpo.toString('utf8') || '{}');
+    } catch {
+      // resposta sem JSON
+    }
+    // BMapi sem o GET /bases: a autenticação por X-API-Key recusa antes de chegar na rota
+    if (resp.status === 401) throw new Invalido('Esta BMapi ainda não lista as bases: atualize-a para a versão com o "Importar do BMapi".');
+    if (!d.success || !d.bases) throw new Invalido(d.error || `Erro ${resp.status} na BMapi.`);
+    return { url, bases: d.bases };
+  };
+
+  r.post('/api/conexoes/bmapi-bases', async (req: Request, res: Response) => {
+    try {
+      const { bases } = await basesDaBmapi(req.body);
+      res.json(bases.map((b) => ({ nome: b.name, gravacao: Boolean(b.allowWrite), maxRows: Number(b.maxRows) })));
+    } catch (e) {
+      falha(res, e);
+    }
+  });
+
+  r.post('/api/conexoes/importar', async (req: Request, res: Response) => {
+    try {
+      const { url, bases } = await basesDaBmapi(req.body);
+      const nome = String(req.body?.nome ?? '');
+      const b = bases.find((x) => x.name === nome);
+      if (!b) throw new Invalido(`A base ${nome} não está mais na BMapi.`);
+      const [ok] = await pool.query<ResultSetHeader>('INSERT INTO conexoes (usuario_id, nome, url, token) VALUES (?, ?, ?, ?)', [
+        res.locals.usuarioId,
+        b.name,
+        url,
+        cifrar(b.apiKey),
+      ]);
+      res.status(201).json(await uma(res.locals.usuarioId, ok.insertId));
+    } catch (e) {
+      falha(res, e);
+    }
+  });
+
   /** Testa os dados digitados (ainda não salvos); com id e sem token, usa o salvo. Devolve quantas tabelas a base tem. */
   r.post('/api/conexoes/testar', async (req: Request, res: Response) => {
     try {

@@ -207,6 +207,44 @@ export async function testarConexao(c: DadosConexao): Promise<{ tabelas: number 
   return { tabelas: d.tables.length };
 }
 
+// ==========================================================
+// Importar do BMapi: as bases do config.ini da BMapi (GET /bases, com a chave de administrador dela)
+// ==========================================================
+export interface BaseBmapi {
+  nome: string;
+  /** allowWrite da base na BMapi */
+  gravacao: boolean;
+  maxRows: number;
+}
+/** Tokens da última lista de uma BMapi local (só em memória): a importação local grava a base com ele */
+const tokensLidos = new Map<string, string>();
+
+export async function basesDaBmapi(url: string, chave: string, local: boolean): Promise<BaseBmapi[]> {
+  if (!local) return chamar<BaseBmapi[]>('POST', '/api/conexoes/bmapi-bases', { url, chave });
+  const u = urlValida(url);
+  if (!chave.trim()) throw new ErroApi('Informe a chave de administrador da BMapi.');
+  let r: globalThis.Response;
+  try {
+    r = await fetch(`${u}/bases`, { headers: { 'X-Admin-Key': chave.trim() } });
+  } catch {
+    throw new ErroApi(`Sem resposta da BMapi em ${u}. Confira se ela está rodando e se o navegador tem permissão de acessar a rede local.`);
+  }
+  const d = (await r.json().catch(() => ({}))) as { success?: boolean; error?: string; bases?: { name: string; apiKey: string; allowWrite: boolean; maxRows: number }[] };
+  if (r.status === 401) throw new ErroApi('Esta BMapi ainda não lista as bases: atualize-a para a versão com o "Importar do BMapi".');
+  if (!d.success || !d.bases) throw new ErroApi(d.error || `Erro ${r.status} na BMapi.`);
+  tokensLidos.clear();
+  for (const b of d.bases) tokensLidos.set(b.name, b.apiKey);
+  return d.bases.map((b) => ({ nome: b.name, gravacao: b.allowWrite, maxRows: b.maxRows }));
+}
+
+/** Cria a conexão com o nome e o token da base na BMapi */
+export async function importarDaBmapi(url: string, chave: string, nome: string, local: boolean): Promise<Conexao> {
+  if (!local) return chamar<Conexao>('POST', '/api/conexoes/importar', { url, chave, nome });
+  const token = tokensLidos.get(nome);
+  if (!token) throw new ErroApi('Liste as bases de novo.');
+  return salvarConexao({ nome, url, token, local: true });
+}
+
 /** Chama a BMapi direto do navegador, com o mesmo tratamento de erro do repasse do servidor (server/bmapi.ts) */
 async function requisitarLocal(b: { url: string; token: string }, metodo: string, rota: string, corpo?: unknown): Promise<globalThis.Response> {
   let r: globalThis.Response;

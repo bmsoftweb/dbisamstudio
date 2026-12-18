@@ -3,10 +3,12 @@
  * Locate (UFrmLocate), Ir Para (UFrmGoto), Copiar (UFrmCopiar), Funções em lote (UFrmFunc) e Imp/Exp (UFrmImpExp).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Database, Laptop, Pencil, Plus, Trash2, Wrench, XCircle } from 'lucide-react';
+import { CheckCircle2, Database, Download, Laptop, Pencil, Plus, Trash2, Wrench, XCircle } from 'lucide-react';
 import { Abas, Botao, CAMPO, Carregando, Dialogo, LinhaCampo } from './ui';
 import { Toggle } from './Toggle';
-import { Conexao, Valor, estrutura, excluirConexao, listarConexoes, salvarConexao, sql, testarConexao } from '../lib/api';
+import {
+  BaseBmapi, Conexao, Valor, basesDaBmapi, estrutura, excluirConexao, importarDaBmapi, listarConexoes, salvarConexao, sql, testarConexao,
+} from '../lib/api';
 import { carregarAte, type AbaApi } from '../lib/abas';
 import { avisar, confirmar } from '../lib/avisos';
 import { baixar, escolherArquivo, exportarCsv, milhar } from '../lib/db';
@@ -29,6 +31,7 @@ export const AbrirBase: React.FC<{ atual: number | null; onAbrir: (c: Conexao) =
   const [lista, setLista] = useState<Conexao[] | null>(null);
   const [sel, setSel] = useState<number | null>(atual);
   const [editando, setEditando] = useState<Partial<Conexao> | null>(null);
+  const [importando, setImportando] = useState(false);
 
   const ler = () =>
     listarConexoes()
@@ -68,8 +71,11 @@ export const AbrirBase: React.FC<{ atual: number | null; onAbrir: (c: Conexao) =
       focar={false}
       rodape={
         <>
-          <Botao icone={Plus} onClick={() => setEditando({})} className="mr-auto">
+          <Botao icone={Plus} onClick={() => setEditando({})}>
             Nova
+          </Botao>
+          <Botao icone={Download} onClick={() => setImportando(true)} className="mr-auto">
+            Importar do BMapi
           </Botao>
           <Botao icone={Pencil} disabled={!escolhida} onClick={() => setEditando(escolhida!)}>
             Editar
@@ -116,6 +122,142 @@ export const AbrirBase: React.FC<{ atual: number | null; onAbrir: (c: Conexao) =
           onFechar={() => setEditando(null)}
         />
       )}
+      {importando && (
+        <ImportarBmapi
+          cadastradas={(lista ?? []).map((c) => c.nome.toLowerCase())}
+          onImportado={(c) => {
+            setSel(c.id);
+            void ler();
+          }}
+          onFechar={() => setImportando(false)}
+        />
+      )}
+    </Dialogo>
+  );
+};
+
+/** URL e tipo (local ou pelo servidor) da última importação; a chave de administrador não fica guardada */
+const IMPORTAR = 'dbisamstudio_importar';
+const DESTE_COMPUTADOR = /^https?:\/\/(localhost|127\.|\[::1\])/i;
+
+/** Importar do BMapi: lista as bases do config.ini da BMapi; dois cliques cria a conexão com o nome e o token dela */
+const ImportarBmapi: React.FC<{ cadastradas: string[]; onImportado: (c: Conexao) => void; onFechar: () => void }> = ({ cadastradas, onImportado, onFechar }) => {
+  const salvo = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(IMPORTAR) || '{}') as { url?: string; local?: boolean };
+    } catch {
+      return {};
+    }
+  })();
+  const [url, setUrl] = useState(salvo.url ?? 'http://localhost:9000');
+  const [local, setLocal] = useState(salvo.local ?? DESTE_COMPUTADOR.test(salvo.url ?? 'http://localhost:9000'));
+  const escolheuTipo = useRef(salvo.local !== undefined);
+  const [chave, setChave] = useState('');
+  const [bases, setBases] = useState<BaseBmapi[] | null>(null);
+  const [criadas, setCriadas] = useState<string[]>([]);
+  const [sel, setSel] = useState(0);
+  const [ocupado, setOcupado] = useState(false);
+  const lida = useRef({ url: '', chave: '', local: false });
+  const ja = (nome: string) => cadastradas.includes(nome.toLowerCase()) || criadas.includes(nome.toLowerCase());
+
+  const listar = async () => {
+    setOcupado(true);
+    try {
+      const l = await basesDaBmapi(url, chave, local);
+      lida.current = { url, chave, local };
+      localStorage.setItem(IMPORTAR, JSON.stringify({ url, local }));
+      setBases(l);
+      setSel(0);
+      if (!l.length) avisar.alerta('A BMapi não tem bases atendidas.');
+    } catch (e) {
+      avisar.erro(e);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const importar = async (b: BaseBmapi) => {
+    if (ja(b.nome)) return avisar.alerta(`Já existe uma base com o nome ${b.nome}.`);
+    setOcupado(true);
+    try {
+      // Com a URL, a chave e o tipo da lista mostrada (mesmo que os campos tenham sido mexidos depois)
+      const { url: u, chave: k, local: l } = lida.current;
+      const c = await importarDaBmapi(u, k, b.nome, l);
+      setCriadas((x) => [...x, b.nome.toLowerCase()]);
+      avisar.sucesso(`Base ${b.nome} importada.`);
+      onImportado(c);
+    } catch (e) {
+      avisar.erro(e);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Dialogo
+      titulo="Importar do BMapi"
+      subtitulo="Lista as bases do config.ini da BMapi (precisa da chave de administrador, adminKey). Dois cliques na base cria a conexão."
+      largura={600}
+      altura={520}
+      onFechar={onFechar}
+      onEnviar={listar}
+      rodape={
+        <>
+          <Botao onClick={onFechar}>Fechar</Botao>
+          <Botao tom="primario" type="submit" ocupado={ocupado}>
+            Listar bases
+          </Botao>
+        </>
+      }
+    >
+      <LinhaCampo rotulo="URL da BMapi:">
+        <input
+          value={url}
+          required
+          onChange={(e) => {
+            setUrl(e.target.value);
+            if (!escolheuTipo.current) setLocal(DESTE_COMPUTADOR.test(e.target.value.trim()));
+          }}
+          placeholder="http://localhost:9000"
+          className={`${CAMPO} flex-1`}
+        />
+      </LinhaCampo>
+      <LinhaCampo rotulo="Chave de administrador:" dica="adminKey da seção [config] do config.ini da BMapi">
+        <input type="password" value={chave} required onChange={(e) => setChave(e.target.value)} autoComplete="off" className={`${CAMPO} flex-1`} />
+      </LinhaCampo>
+      <LinhaCampo rotulo="Base local:">
+        <Toggle
+          checked={local}
+          onChange={(v) => {
+            escolheuTipo.current = true;
+            setLocal(v);
+          }}
+        />
+        <span className="text-xs text-texto2">
+          {local ? 'O navegador acessa a BMapi direto; as conexões ficam salvas só neste navegador.' : 'O servidor do app acessa a BMapi (pela internet).'}
+        </span>
+      </LinhaCampo>
+      <div className="flex-1 min-h-0 overflow-auto border-t border-borda py-1">
+        {bases === null ? (
+          <div className="p-4 text-xs text-texto2">Informe a chave de administrador e clique em Listar bases.</div>
+        ) : (
+          bases.map((b, k) => (
+            <div
+              key={b.nome}
+              onClick={() => setSel(k)}
+              onDoubleClick={() => void importar(b)}
+              className={`flex items-center gap-2 px-3 py-1.5 text-xs cursor-default ${k === sel ? 'bg-selecao' : 'hover:bg-selecao2'} ${ja(b.nome) ? 'text-texto2' : ''}`}
+            >
+              {lida.current.local ? <Laptop className="w-4 h-4 text-emerald-600 shrink-0" /> : <Database className="w-4 h-4 text-realce shrink-0" />}
+              <span className="font-semibold">{b.nome}</span>
+              {ja(b.nome) && <span className="text-[10px] font-semibold uppercase">já cadastrada</span>}
+              <span className="ml-auto text-texto2">
+                {b.gravacao ? 'leitura e gravação' : 'só leitura'} · até {milhar(b.maxRows)} linhas
+              </span>
+            </div>
+          ))
+        )}
+      </div>
     </Dialogo>
   );
 };
