@@ -403,7 +403,7 @@ const Principal: React.FC<{ usuario: UsuarioSessao; tema: Tema; onTema: () => vo
     <div className="h-full flex flex-col bg-fundo text-texto text-xs">
       {/* Barra principal */}
       <Barra>
-        <Database className="w-4 h-4 mx-1.5 text-realce shrink-0" />
+        <Database className="w-4 h-4 mx-1.5 text-yellow-600 shrink-0" />
         <BotaoBarra icone={FolderOpen} titulo="Abrir Base (F1)" texto onClick={() => setDialogo(<AbrirBase atual={base?.id ?? null} onAbrir={abrirBase} onFechar={fecharDialogo} />)} />
         <BotaoBarra icone={FileCode} titulo="Novo SQL (Ctrl+Q)" texto onClick={() => novoSql()} />
         <BotaoBarra icone={Table2} titulo="Abrir Tabela" onClick={() => precisaSelecao()?.forEach(abrirTabela)} />

@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.6 — 2026-12-23
+
+- Ícone do app em amarelo escuro: na aba do navegador, no app instalado, na barra principal e na tela de login.
+
 ## 0.0.5 — 2026-12-18
 
 - Importar do BMapi: abre direto com as bases cadastradas no BMapi (nome e endereço), sem pedir chave de administrador, e com campo para filtrar.

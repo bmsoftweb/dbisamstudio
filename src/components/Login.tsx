@@ -41,7 +41,7 @@ export const Login: React.FC<LoginProps> = ({ avisoInicial, tema, onTrocarTema, 
 
   const marca = (
     <div className="flex items-center gap-2.5">
-      <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center shrink-0">
+      <div className="w-9 h-9 bg-yellow-600 rounded-xl flex items-center justify-center shrink-0">
         <Database className="w-5 h-5 text-white" />
       </div>
       <span className="text-sm font-black tracking-wider uppercase text-stone-800 dark:text-stone-100">DBISAM Studio</span>
